@@ -1,0 +1,32 @@
+---
+# The employee directory now runs as pods (php:8.3-apache) instead of Apache on a VM.
+# The PHP file is shipped in a ConfigMap, so no image build or registry is needed.
+- name: Render the application code (same PHP as before)
+  ansible.builtin.template:
+    src: index.php.j2
+    dest: /root/index.php
+    mode: "0644"
+
+- name: Hash of the rendered code (changing it restarts the pods)
+  ansible.builtin.set_fact:
+    app_code_hash: "{{ lookup('ansible.builtin.template', 'index.php.j2') | hash('sha256') }}"
+
+- name: Render the Kubernetes manifests
+  ansible.builtin.template:
+    src: app.yaml.j2
+    dest: /root/app.yaml
+    mode: "0644"
+
+- name: ConfigMap with the code
+  ansible.builtin.shell: >-
+    k3s kubectl create configmap app-code --from-file=index.php=/root/index.php
+    --dry-run=client -o yaml | k3s kubectl apply -f -
+  changed_when: true
+
+- name: Apply the Deployment, Service and Ingress
+  ansible.builtin.command: k3s kubectl apply -f /root/app.yaml
+  changed_when: true
+
+- name: Wait until the app is ready
+  ansible.builtin.command: k3s kubectl rollout status deploy/app --timeout=240s
+  changed_when: false

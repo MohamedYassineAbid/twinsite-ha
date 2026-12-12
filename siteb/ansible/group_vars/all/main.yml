@@ -1,0 +1,41 @@
+---
+# Site B values. Passwords are in secrets.yml (same folder), nothing else holds them.
+# Only group_vars/all/ and inventory.ini differ between sitea and siteb.
+site_id: B
+site_name: siteb
+lan_net: siteB-lan
+lan_iface: enp0s8
+lan_gw: 10.15.15.1
+lan_subnet: "10.15.15.%"        # MySQL host pattern for pods/VMs of this site
+peer_lan_subnet: "10.0.2.%"     # MySQL host pattern for the other site
+
+# VMs
+vip: 10.15.15.100
+ha_master_ip: 10.15.15.10
+ha_backup_ip: 10.15.15.11
+worker_ip: 10.15.15.7           # k3s worker (was the Apache web VM)
+db_ip: 10.15.15.8               # MySQL on this site
+cp_ip: 10.15.15.9               # k3s control plane (new)
+
+# Database replication
+db_role: replica                # replica of site A (read_only until promoted)
+db_peer_ip: 10.0.2.8            # MySQL primary of site A (over IPsec)
+server_id: 2                    # unique per MySQL server (site A = 1)
+
+# VRRP
+vrid: 52
+vrrp_weight: -60                # HAProxy down: 150 - 60 = 90 < 100, the VIP moves
+
+# SSH (Vagrant forwards ssh_port_base + index, see Vagrantfile and inventory.ini)
+ssh_port_base: 2211
+
+# Kubernetes
+k3s_version: v1.31.4+k3s1       # check it is still published before the first install
+app_replicas: 1
+
+# Database
+db_name: appdb
+db_user: app
+
+# Backups
+backup_retention_days: 7

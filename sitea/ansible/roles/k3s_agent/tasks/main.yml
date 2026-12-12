@@ -1,0 +1,22 @@
+---
+# Worker. Joins the control plane of the same site.
+- name: Install K3s agent (worker)
+  ansible.builtin.shell: curl -sfL https://get.k3s.io | sh -
+  args:
+    creates: /usr/local/bin/k3s
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    INSTALL_K3S_EXEC: "agent --node-ip {{ worker_ip }} --flannel-iface {{ lan_iface }}"
+    K3S_URL: "https://{{ cp_ip }}:6443"
+    K3S_TOKEN: "{{ hostvars[groups['k3s_server'][0]].k3s_token }}"
+  no_log: true
+
+# Same race as the control plane: retry until the worker has registered and is Ready.
+- name: Wait until the worker is Ready (from the control plane)
+  ansible.builtin.command: k3s kubectl wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=30s
+  delegate_to: "{{ groups['k3s_server'][0] }}"
+  register: worker_ready
+  until: worker_ready.rc == 0
+  retries: 20
+  delay: 10
+  changed_when: false

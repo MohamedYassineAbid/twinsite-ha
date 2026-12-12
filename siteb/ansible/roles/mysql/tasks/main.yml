@@ -1,0 +1,83 @@
+---
+- name: Install MySQL
+  ansible.builtin.apt:
+    name: mysql-server
+    state: present
+
+# zz- sorts after mysqld.cnf, so this file wins. Binlog and GTID are on for both roles,
+# so the replica can be promoted without a rebuild.
+- name: Server configuration (LAN bind, binlog, GTID, read_only on the replica)
+  ansible.builtin.template:
+    src: zz-lan.cnf.j2
+    dest: /etc/mysql/mysql.conf.d/zz-lan.cnf
+    mode: "0644"
+  notify: Restart mysql
+
+- name: Apply the new configuration now
+  ansible.builtin.meta: flush_handlers
+
+- name: MySQL enabled and started
+  ansible.builtin.service:
+    name: mysql
+    state: started
+    enabled: true
+
+# Primary only: schema, app users (for this site and the other one), replication user,
+# sample data. Users are replicated to the replica by the binlog.
+- name: Primary - database, users, replication user, sample data
+  ansible.builtin.command:
+    cmd: mysql
+    stdin: |
+      CREATE DATABASE IF NOT EXISTS {{ db_name }};
+      CREATE USER IF NOT EXISTS '{{ db_user }}'@'{{ lan_subnet }}' IDENTIFIED BY '{{ db_pass }}';
+      CREATE USER IF NOT EXISTS '{{ db_user }}'@'{{ peer_lan_subnet }}' IDENTIFIED BY '{{ db_pass }}';
+      GRANT ALL PRIVILEGES ON {{ db_name }}.* TO '{{ db_user }}'@'{{ lan_subnet }}';
+      GRANT ALL PRIVILEGES ON {{ db_name }}.* TO '{{ db_user }}'@'{{ peer_lan_subnet }}';
+      CREATE USER IF NOT EXISTS 'repl'@'{{ db_peer_ip }}' IDENTIFIED BY '{{ repl_pass }}';
+      GRANT REPLICATION SLAVE ON *.* TO 'repl'@'{{ db_peer_ip }}';
+      CREATE TABLE IF NOT EXISTS {{ db_name }}.students (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        age INT NOT NULL,
+        major VARCHAR(100) NOT NULL
+      );
+      INSERT INTO {{ db_name }}.students (name, age, major)
+        SELECT 'Sarah Ben Ali', 22, 'Computer Science' FROM DUAL
+        WHERE NOT EXISTS (SELECT 1 FROM {{ db_name }}.students);
+  when: db_role == 'primary'
+  changed_when: false
+  no_log: true
+
+# Replica only: the same users exist locally, but their creation is not written to this
+# server's binlog (sql_log_bin=0), so no transactions diverge from the primary.
+- name: Replica - local users (not written to the binlog)
+  ansible.builtin.command:
+    cmd: mysql
+    stdin: |
+      SET SESSION sql_log_bin = 0;
+      CREATE DATABASE IF NOT EXISTS {{ db_name }};
+      CREATE USER IF NOT EXISTS '{{ db_user }}'@'{{ lan_subnet }}' IDENTIFIED BY '{{ db_pass }}';
+      CREATE USER IF NOT EXISTS '{{ db_user }}'@'{{ peer_lan_subnet }}' IDENTIFIED BY '{{ db_pass }}';
+      GRANT ALL PRIVILEGES ON {{ db_name }}.* TO '{{ db_user }}'@'{{ lan_subnet }}';
+      GRANT ALL PRIVILEGES ON {{ db_name }}.* TO '{{ db_user }}'@'{{ peer_lan_subnet }}';
+  when: db_role == 'replica'
+  changed_when: false
+  no_log: true
+
+# Replica only: connect to the primary over IPsec (GTID auto-position, so re-running is safe).
+# Initial data: see README.md, section "Replication setup".
+- name: Replica - connect to the primary and start replication
+  ansible.builtin.command:
+    cmd: mysql
+    stdin: |
+      STOP REPLICA;
+      CHANGE REPLICATION SOURCE TO
+        SOURCE_HOST='{{ db_peer_ip }}',
+        SOURCE_USER='repl',
+        SOURCE_PASSWORD='{{ repl_pass }}',
+        SOURCE_AUTO_POSITION=1,
+        GET_SOURCE_PUBLIC_KEY=1;
+      START REPLICA;
+  when: db_role == 'replica'
+  changed_when: false
+  no_log: true

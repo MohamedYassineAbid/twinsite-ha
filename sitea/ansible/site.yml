@@ -1,0 +1,46 @@
+---
+# New architecture, one run per site (sitea or siteb folder).
+# Order matters: database, then the k3s control plane, the workers, the app,
+# then the load balancers (HAProxy needs the workers to exist).
+# Groups db / k3s_server / k3s_agent / ha come from inventory.ini.
+
+- name: Database (primary on site A, replica on site B)
+  hosts: db
+  become: true
+  roles:
+    - role: mysql
+      tags: [mysql]
+    - role: backup
+      tags: [backup]
+
+- name: Kubernetes control plane
+  hosts: k3s_server
+  become: true
+  roles:
+    - role: k3s_server
+      tags: [k3s]
+
+- name: Kubernetes workers
+  hosts: k3s_agent
+  become: true
+  roles:
+    - role: k3s_agent
+      tags: [k3s]
+
+- name: Application and monitoring (applied from the control plane)
+  hosts: k3s_server
+  become: true
+  roles:
+    - role: app
+      tags: [app]
+    - role: monitoring
+      tags: [monitoring]
+
+- name: Load balancers
+  hosts: ha
+  become: true
+  roles:
+    - role: haproxy
+      tags: [haproxy]
+    - role: keepalived
+      tags: [keepalived]

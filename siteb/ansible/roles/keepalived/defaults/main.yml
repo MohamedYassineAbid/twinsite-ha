@@ -1,0 +1,8 @@
+---
+# Derived from vrrp_state, which comes from inventory.ini
+my_ip: "{{ ha_master_ip if vrrp_state == 'MASTER' else ha_backup_ip }}"
+peer_ip: "{{ ha_backup_ip if vrrp_state == 'MASTER' else ha_master_ip }}"
+
+# Invariant: master priority + vrrp_weight must be < backup priority, or a HAProxy
+# crash leaves the VIP on a node that cannot serve. Override in group_vars/all/main.yml.
+vrrp_weight: -20

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Managed by Ansible. Restores the newest dump into the scratch database restore_check,
+# counts the rows, and drops the scratch database. Every write runs with the binlog off, so nothing replicates.
+set -euo pipefail
+DIR=/var/backups/mysql
+LATEST=$(ls -1t "$DIR"/{{ db_name }}-*.sql.gz | head -1)
+mysql -e "SET SESSION sql_log_bin = 0; DROP DATABASE IF EXISTS restore_check;"
+(
+  echo "SET SESSION sql_log_bin = 0;"
+  gunzip -c "$LATEST" | sed 's/`{{ db_name }}`/restore_check/g'
+) | mysql
+ROWS=$(mysql -N -e "SELECT COUNT(*) FROM restore_check.students;")
+mysql -e "SET SESSION sql_log_bin = 0; DROP DATABASE restore_check;"
+if [ "$ROWS" -lt 1 ]; then
+  echo "$(date -Is) restore check FAILED: no rows from $LATEST" >&2
+  exit 1
+fi
+echo "$(date -Is) restore check OK: $ROWS rows from $LATEST"

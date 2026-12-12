@@ -1,0 +1,29 @@
+---
+# Prometheus + Grafana through the kube-prometheus-stack Helm chart.
+# Grafana is not exposed on the network: reach it with port-forward (README.md).
+# Pipefail: a failed download must fail the task (it used to report success silently).
+- name: Install Helm
+  ansible.builtin.shell: set -o pipefail && curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+  args:
+    creates: /usr/local/bin/helm
+    executable: /bin/bash
+
+- name: Chart file must be on the control plane (run scripts/load-monitoring.sh first)
+  ansible.builtin.stat:
+    path: /root/charts/kube-prometheus-stack-94.6.0.tgz
+  register: chart_file
+  failed_when: not chart_file.stat.exists
+
+- name: Install or upgrade kube-prometheus-stack (from the local chart file)
+  ansible.builtin.shell: >-
+    helm upgrade --install kps /root/charts/kube-prometheus-stack-94.6.0.tgz
+    --namespace monitoring --create-namespace
+    --set grafana.adminPassword='{{ grafana_pass }}'
+    --set alertmanager.enabled=false
+    --set prometheus.prometheusSpec.retention=3d
+    --set prometheus.prometheusSpec.resources.requests.memory=512Mi
+    --wait --timeout 15m
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  changed_when: true
+  no_log: true

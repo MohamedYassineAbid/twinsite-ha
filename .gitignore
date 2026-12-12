@@ -1,0 +1,17 @@
+# Secrets: only the *.example templates are committed
+**/group_vars/all/secrets.yml
+**/failover/failover.env
+**/failover/run/
+
+# Vagrant / VM state (contains SSH private keys)
+.vagrant/
+*.log
+*.retry
+
+# Archives, dumps, editor junk
+*.zip
+*.sql
+*.sql.gz
+.DS_Store
+.idea/
+.vscode/

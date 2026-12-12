@@ -1,0 +1,272 @@
+<?php
+mysqli_report(MYSQLI_REPORT_OFF);
+$db = @new mysqli("{{ db_ip }}", "{{ db_user }}", "{{ db_pass }}", "{{ db_name }}");
+
+// ---- CREATE / UPDATE / DELETE ----
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$db->connect_errno) {
+    $action = $_POST['action'] ?? '';
+    $id     = (int)($_POST['id'] ?? 0);
+    $name   = trim($_POST['name'] ?? '');
+    $age    = (int)($_POST['age'] ?? 0);
+    $major  = trim($_POST['major'] ?? '');
+    $valid  = $name !== '' && $age > 0 && $major !== '';
+
+    if ($action === 'add' && $valid) {
+        $st = $db->prepare("INSERT INTO students (name, age, major) VALUES (?, ?, ?)");
+        $st->bind_param("sis", $name, $age, $major);
+        $ok = $st->execute();
+    } elseif ($action === 'update' && $valid && $id > 0) {
+        $st = $db->prepare("UPDATE students SET name = ?, age = ?, major = ? WHERE id = ?");
+        $st->bind_param("sisi", $name, $age, $major, $id);
+        $ok = $st->execute();
+    } elseif ($action === 'delete' && $id > 0) {
+        $st = $db->prepare("DELETE FROM students WHERE id = ?");
+        $st->bind_param("i", $id);
+        $ok = $st->execute();
+    }
+    header("Location: " . (($ok ?? true) ? "/" : "/?failed=1"));
+    exit;
+}
+
+$editId = (int)($_GET['edit'] ?? 0);
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student List - Site {{ site_id }}</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: #f0faf4;
+    color: #1a1a1a;
+    min-height: 100vh;
+  }
+
+  /* ── Header ── */
+  header {
+    background: #16a34a;
+    padding: 18px 32px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-shadow: 0 2px 8px rgba(22,163,74,.25);
+  }
+  header h1 {
+    color: #fff;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: .3px;
+  }
+  header .badge {
+    background: rgba(255,255,255,.2);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 20px;
+    letter-spacing: .5px;
+  }
+
+  /* ── Meta bar ── */
+  .meta {
+    background: #dcfce7;
+    border-bottom: 1px solid #bbf7d0;
+    padding: 8px 32px;
+    font-size: 12px;
+    color: #15803d;
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .meta span::before { content: '● '; font-size: 10px; }
+
+  /* ── Page body ── */
+  .page { max-width: 900px; margin: 32px auto; padding: 0 20px 48px; }
+
+  /* ── Cards ── */
+  .card {
+    background: #fff;
+    border: 1px solid #d1fae5;
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 24px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.06);
+  }
+  .card h2 {
+    font-size: 16px;
+    font-weight: 600;
+    color: #15803d;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #d1fae5;
+  }
+
+  /* ── Form ── */
+  .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  input[type=text], input[type=number] {
+    flex: 1;
+    min-width: 130px;
+    padding: 9px 12px;
+    border: 1.5px solid #d1fae5;
+    border-radius: 8px;
+    font-size: 14px;
+    color: #1a1a1a;
+    background: #f0fdf4;
+    transition: border-color .2s, box-shadow .2s;
+    outline: none;
+  }
+  input[type=text]:focus, input[type=number]:focus {
+    border-color: #16a34a;
+    box-shadow: 0 0 0 3px rgba(22,163,74,.12);
+    background: #fff;
+  }
+
+  /* ── Buttons ── */
+  button, .link-btn {
+    padding: 9px 18px;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+    transition: opacity .15s, transform .1s;
+  }
+  button:hover, .link-btn:hover { opacity: .88; transform: translateY(-1px); }
+
+  .green  { background: #16a34a; color: #fff; }
+  .grey   { background: #e5e7eb; color: #374151; }
+  .red    { background: #dc2626; color: #fff; }
+
+  /* ── Table ── */
+  table { width: 100%; border-collapse: collapse; }
+  thead tr { background: #f0fdf4; }
+  th {
+    text-align: left;
+    padding: 11px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    color: #15803d;
+    border-bottom: 2px solid #d1fae5;
+  }
+  td {
+    padding: 11px 14px;
+    border-bottom: 1px solid #f0fdf4;
+    font-size: 14px;
+    vertical-align: middle;
+  }
+  tbody tr:hover { background: #f0fdf4; }
+  tbody tr:last-child td { border-bottom: none; }
+  td form { display: inline; }
+  .actions { text-align: right; white-space: nowrap; display: flex; gap: 6px; justify-content: flex-end; }
+
+  /* ── Error ── */
+  .error {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #b91c1c;
+    padding: 16px;
+    border-radius: 10px;
+  }
+
+  /* ── Empty state ── */
+  .empty { text-align: center; color: #6b7280; padding: 32px; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🎓 Student List</h1>
+  <span class="badge">Site {{ site_id }}</span>
+</header>
+
+<div class="meta">
+  <span>Web: <?= htmlspecialchars(gethostname()) ?></span>
+  <span>Via: <?= htmlspecialchars($_SERVER['REMOTE_ADDR']) ?></span>
+  <span>Client: <?= htmlspecialchars($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '-') ?></span>
+</div>
+
+<div class="page">
+
+<?php if ($db->connect_errno): ?>
+  <div class="error">Database error: <?= htmlspecialchars($db->connect_error) ?></div>
+<?php else: ?>
+
+  <?php if (isset($_GET['failed'])): ?>
+    <div class="card error">Not saved: this site's database is read-only or refused the change.</div>
+  <?php endif; ?>
+
+  <!-- CREATE -->
+  <div class="card">
+    <h2>Add a Student</h2>
+    <form method="post" class="form-row">
+      <input type="hidden" name="action" value="add">
+      <input type="text"   name="name"  placeholder="Full name"  required maxlength="100">
+      <input type="number" name="age"   placeholder="Age"        required min="1" max="99">
+      <input type="text"   name="major" placeholder="Major"      required maxlength="100">
+      <button class="green">+ Add</button>
+    </form>
+  </div>
+
+  <!-- READ -->
+  <div class="card">
+    <h2>Students</h2>
+    <form id="editForm" method="post"></form>
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Age</th><th>Major</th><th></th></tr>
+      </thead>
+      <tbody>
+      <?php
+      $res = $db->query("SELECT id, name, age, major FROM students ORDER BY id DESC");
+      $count = 0;
+      while ($s = $res->fetch_assoc()):
+        $count++;
+      ?>
+        <?php if ($editId === (int)$s['id']): ?>
+          <tr>
+            <td><input form="editForm" type="text"   name="name"  value="<?= htmlspecialchars($s['name'])  ?>" required></td>
+            <td><input form="editForm" type="number" name="age"   value="<?= htmlspecialchars($s['age'])   ?>" required min="1" max="99" style="max-width:70px"></td>
+            <td><input form="editForm" type="text"   name="major" value="<?= htmlspecialchars($s['major']) ?>" required></td>
+            <td class="actions">
+              <input form="editForm" type="hidden" name="action" value="update">
+              <input form="editForm" type="hidden" name="id"     value="<?= $s['id'] ?>">
+              <button form="editForm" class="green">Save</button>
+              <a class="link-btn grey" href="/">Cancel</a>
+            </td>
+          </tr>
+        <?php else: ?>
+          <tr>
+            <td><?= htmlspecialchars($s['name'])  ?></td>
+            <td><?= htmlspecialchars($s['age'])   ?></td>
+            <td><?= htmlspecialchars($s['major']) ?></td>
+            <td class="actions">
+              <a class="link-btn grey" href="/?edit=<?= $s['id'] ?>">Edit</a>
+              <form method="post" onsubmit="return confirm('Delete this student?')">
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="id"     value="<?= $s['id'] ?>">
+                <button class="red">Delete</button>
+              </form>
+            </td>
+          </tr>
+        <?php endif; ?>
+      <?php endwhile; ?>
+      <?php if ($count === 0): ?>
+        <tr><td colspan="4" class="empty">No students yet — add one above.</td></tr>
+      <?php endif; ?>
+      </tbody>
+    </table>
+  </div>
+
+<?php endif; ?>
+
+</div>
+</body>
+</html>

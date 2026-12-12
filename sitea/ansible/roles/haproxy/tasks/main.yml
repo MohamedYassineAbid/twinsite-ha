@@ -1,0 +1,51 @@
+---
+- name: Install HAProxy
+  ansible.builtin.apt:
+    name: haproxy
+    state: present
+
+# HTTPS: one self-signed certificate, created on the first HAProxy node and
+# copied to the other, so clients see the same certificate after a failover.
+- name: Self-signed certificate for the VIP (created once)
+  ansible.builtin.shell: |
+    openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+      -subj "/CN={{ vip }}" -addext "subjectAltName=IP:{{ vip }}" \
+      -keyout /tmp/site.key -out /tmp/site.crt
+    cat /tmp/site.crt /tmp/site.key > /etc/haproxy/site.pem
+    rm -f /tmp/site.key /tmp/site.crt
+  args:
+    creates: /etc/haproxy/site.pem
+  delegate_to: "{{ groups['ha'][0] }}"
+  run_once: true
+
+- name: Read the certificate
+  ansible.builtin.slurp:
+    src: /etc/haproxy/site.pem
+  delegate_to: "{{ groups['ha'][0] }}"
+  run_once: true
+  register: site_pem
+  no_log: true
+
+- name: Same certificate on every HAProxy node
+  ansible.builtin.copy:
+    dest: /etc/haproxy/site.pem
+    content: "{{ site_pem.content | b64decode }}"
+    owner: root
+    group: haproxy
+    mode: "0640"
+  notify: Restart haproxy
+  no_log: true
+
+- name: HAProxy configuration (checked before it is written)
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: "0644"
+    validate: haproxy -c -f %s
+  notify: Restart haproxy
+
+- name: HAProxy enabled and started
+  ansible.builtin.service:
+    name: haproxy
+    state: started
+    enabled: true

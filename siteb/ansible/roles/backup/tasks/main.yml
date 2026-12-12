@@ -1,0 +1,35 @@
+---
+# Nightly dump of the application database, and a weekly restore check.
+# The dumps stay on the MySQL VM (local, not off-site yet: see README.md, "Known limits").
+- name: Backup directory
+  ansible.builtin.file:
+    path: /var/backups/mysql
+    state: directory
+    mode: "0700"
+
+- name: Backup script
+  ansible.builtin.template:
+    src: db-backup.sh.j2
+    dest: /usr/local/bin/db-backup.sh
+    mode: "0750"
+
+- name: Restore-check script (restores the latest dump into a scratch database)
+  ansible.builtin.template:
+    src: db-restore-check.sh.j2
+    dest: /usr/local/bin/db-restore-check.sh
+    mode: "0750"
+
+- name: Nightly dump at 02:15
+  ansible.builtin.cron:
+    name: "mysql nightly dump"
+    minute: "15"
+    hour: "2"
+    job: "/usr/local/bin/db-backup.sh >> /var/log/db-backup.log 2>&1"
+
+- name: Weekly restore check on Sunday at 03:00
+  ansible.builtin.cron:
+    name: "mysql restore check"
+    minute: "0"
+    hour: "3"
+    weekday: "0"
+    job: "/usr/local/bin/db-restore-check.sh >> /var/log/db-restore-check.log 2>&1"

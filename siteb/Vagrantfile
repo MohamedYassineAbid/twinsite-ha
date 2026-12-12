@@ -1,0 +1,44 @@
+require "yaml"
+
+# Site values come from ansible/group_vars/all/main.yml (same folder layout as before).
+cfg  = YAML.load_file(File.join(__dir__, "ansible", "group_vars", "all", "main.yml"))
+name = cfg["site_name"]
+port = cfg["ssh_port_base"]
+
+# name, LAN IP, RAM (MB), vCPU.
+# The order fixes the SSH port: ssh_port_base + index (see ansible/inventory.ini).
+NODES = [
+  ["#{name}-mysql",          cfg["db_ip"],        1024, 1],  # index 0 -> 2201
+  ["#{name}-k3s-worker",     cfg["worker_ip"],    3072, 2],  # index 1 -> 2202 (was sitea-web)
+  ["#{name}-haproxy-backup", cfg["ha_backup_ip"],  512, 1],  # index 2 -> 2203
+  ["#{name}-haproxy-master", cfg["ha_master_ip"],  512, 1],  # index 3 -> 2204
+  ["#{name}-k3s-cp",         cfg["cp_ip"],        2048, 2],  # index 4 -> 2205 (new)
+]
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "ubuntu/jammy64"      # Ubuntu 22.04
+  config.vm.box_check_update = false
+
+  NODES.each_with_index do |(vm_name, ip, mem, cpus), i|
+    config.vm.define vm_name do |node|
+      node.vm.hostname = vm_name
+
+      node.vm.network "forwarded_port", guest: 22, host: port + i, id: "ssh"
+
+      # 2nd card = the project LAN (enp0s8)
+      node.vm.network "private_network", ip: ip, netmask: "255.255.255.0",
+                      virtualbox__intnet: cfg["lan_net"]
+
+      node.vm.provider "virtualbox" do |vb|
+        vb.name   = vm_name
+        vb.memory = mem
+        vb.cpus   = cpus
+        # VirtualBox NAT (SSH only) moved out of 10.0.2.0/24 so it does not clash with site A's LAN
+        vb.customize ["modifyvm", :id, "--natnet1", "192.168.250.0/24"]
+        vb.customize ["modifyvm", :id, "--nicpromisc2", "allow-all"]
+      end
+    end
+  end
+
+  # No automatic provisioning: run the playbooks by hand (see README.md)
+end

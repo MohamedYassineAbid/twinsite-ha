@@ -1,0 +1,9 @@
+#!/bin/bash
+# Managed by Ansible. One compressed dump of {{ db_name }}, then delete dumps older than {{ backup_retention_days }} days.
+set -euo pipefail
+DIR=/var/backups/mysql
+STAMP=$(date +%Y%m%d-%H%M%S)
+mysqldump --single-transaction --routines --triggers --set-gtid-purged=OFF \
+  --databases {{ db_name }} | gzip > "$DIR/{{ db_name }}-$STAMP.sql.gz"
+find "$DIR" -name '*.sql.gz' -mtime +{{ backup_retention_days }} -delete
+echo "$(date -Is) backup ok: $DIR/{{ db_name }}-$STAMP.sql.gz"
